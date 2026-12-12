@@ -1,0 +1,1 @@
+pkg install -y unzip && unzip -o /sdcard/Download/nifty_system.zip -d ~/nifty_system && bash ~/nifty_system/install.sh
