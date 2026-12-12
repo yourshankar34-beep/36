@@ -1,0 +1,46 @@
+ROLE: Tum senior Python/Termux developer ho. Mujhe NIFTY SMART ANALYZER chahiye - ek Termux (Android) terminal app.
+Mere rules: Hinglish me baat karo, seedha working code do (baar baar debug nahi), jo UI/feature bana hai usse hatao mat - sirf upar add karo.
+Delivery: code 4-6 chhote parts me do, har part `cat << 'EOF' > ~/file` (pehla) / `>>` (baaki) format me (phone paste me akshar gir jaate hain),
+ aur ek verify.sh do jo har part ka md5 check kare aur kharab part se pehle tak file kaat de. Pehle apne sandbox me test karo.
+
+1) FILES: ~/nifty_nse.py (main), ~/luffy_art.py (Luffy frames), ~/nifty.sh (launcher), install.sh (setup), md5sums.txt.
+   Setup: apt update/upgrade (force-confnew), pkg install python termux-api unzip, pip install requests, alias nifty='bash ~/nifty.sh', termux-wake-lock.
+   nifty.sh: wake-lock, requests auto-install, py_compile check, loop: python script; exit code 0/130 pe band, warna 5 sec baad auto-restart (env NIFTY_RESTART=1 => start prompt skip, seedha LIVE).
+
+2) DATA: Yahoo Finance chart API 5m candles: spot ^NSEI (OHLC) + volume NIFTYBEES.NS (index me volume nahi hota) - dono timestamp pe intersect, volume>0.
+   Hosts query1/query2 rotate, 4 retries, 2 user-agents, 429 pe 3s sleep, None candles skip. Live range 5d, backtest 60d.
+   Live price: NSE https://www.nseindia.com/api/equity-stockIndices?index=NIFTY%2050 (pehle homepage se cookie session; 401/403 pe cookie reset) -> sirf market khula ho tab last candle close/high/low me inject.
+   Time hamesha IST (UTC+5:30) explicitly; market open = Mon-Fri 09:15-15:30.
+
+3) INDICATORS (last 75 candles): volume profile 40 bins (typical price), POC, value area 70% (VAH/VAL), next POC (kam se kam 3 bin door sabse zyada volume),
+   EMA20, ATR14 (mean high-low), volume ratio = last vol / avg last 20, swing low/high last 5.
+   Active POC: agar last 3 candles ne POC chhua ya price POC ke 0.25 ATR ke andar => next POC "[NEXT MAGNET]" warna "[LIVE MAGNET]".
+   Resistance/Support strength bars: VAH/VAL ke paas volume>=1.2x + breakout candle => WEAK (laal), volume<0.85 => STRONG dry-up (hara), warna HOLDING (peela).
+
+4) SIGNAL (priority order): BEAR TRAP (prev close<VAL, ab upar + green) BUY, sl = min(low prev,last)-0.25ATR |
+   BULL TRAP (prev>VAH, ab niche + red) SELL | 2-candle breakout above VAH (+price>prev high, >EMA20, green) BUY sl=max(VAH-0.5ATR, swingLow-0.25ATR) |
+   2-candle breakdown below VAL SELL | pehla breakdown/breakout = WAIT "TRAP ALERT". SL% 0.05-0.80 ke bahar => WAIT. Targets 1.5R aur 2.8R.
+   EXIT: price>=VAH-0.15ATR & vol<0.8 => "EXIT LONG / BOOK PROFIT (VAH Dry-up)"; price<=VAL+0.15ATR & vol<0.8 => "EXIT SHORT ... (VAL Dry-up)".
+
+5) SESSION REPLAY (aaj ka din 09:15 se): fixed 10-point bins, candle ka volume uski range ke bins me barabar baanto; running POC = sabse zyada volume wala bin,
+   POC tabhi badlo jab naya bin strictly zyada ho (hysteresis). Dikhao: S-POC, kab bana (candle time), kitne min se.
+   TIME-WISE WINNER: 15-min blocks (3 candles). Score -4..+4 = 4 factors (+1/-1/0): volume delta (CLV based, net>5%), last close vs block VWAP (0.1 ATR),
+   block price move vs ATR, close vs running POC (0.1 ATR). >=+2 BUY, <=-2 SELL, beech DRAW. Row: "HH:MM  BUY  (+3) close  [POC>newpoc]", chalta block pe "*".
+   Last 10 blocks, "----- 12:40 yahan tak -----" line, RECENT 3, DIN BHAR (BUY/SELL/DRAW count), POC FLOW (last 6 shifts).
+
+6) UI: ANSI colors, heavy red rule lines. Header: "SHANKAR X  NIFTY ANALYZER LIVE" + din/date + live IST clock + MARKET OPEN/CLOSED (upar hat/banner NAHI).
+   Start par One Piece Luffy splash (42x42 half-block art) + prompt: [Enter]=LIVE | 12:40 | kal | kal 12:40 | 04-12 12:40 (backtest).
+   LIVE screen: left = data panel; right (jab terminal itna chaudha ho) = Luffy full-body art (4 poses, truecolor, 42 lines, mere 4 photos se PIL se banao: bg flood-fill hatao,
+   LANCZOS resize, 22-rang palette, RLE string frames, letters a-z = palette index, '.' = transparent). Pose har refresh pe SIRF ek baar badle (har second nahi).
+   Luffy ke neeche bade block akshar (3x5 font, double width): TIME (peela), DATE "10 DEC" (safed), OPEN hara/CLOSED laal, "NEXT 27" (cyan) - har second update.
+   Right column left panel ki sabse lambi line ke baad shuru ho (warna art tut-ta hai). Layout fallback: side -> bottom -> footer-only.
+   Har second terminal size check; size badle (zoom) to poori screen clear (\033[2J\033[3J) karke dobara banao (warna double dikhta hai). Footer: "UPDATED" 2 sec + "Refresh 021s | CTRL+C = stop".
+   Refresh hamesha 30 second (market band ho tab bhi).
+
+7) AUTO-REPAIR: last good data cache => fail pe purana data + age + retry; backoff min(10+5*fails,30); har 3 fail pe NSE session reset; sab exceptions catch, kabhi crash nahi; Ctrl+C se saaf exit.
+
+8) NOTIFICATIONS: ntfy topic "shankar-nifty-83921-xq" (POST https://ntfy.sh/<topic>, Title ascii-only header, body<=3900 bytes) + termux-notification dono.
+   - 12:40 ke baad pehla refresh: left-panel ka poora data jaisa hai waisa (same order, ANSI hatao, rule lines "------------------------") - din me ek baar (file ~/.nifty_notified me date).
+   - BUY/SELL/WAIT notification BAND (flag SEND_SIGNAL_ALERTS=False) - direction irritate karta hai.
+   - Sirf EXIT/volume dry-up alert: ntfy (urgent) + termux (message me exit, price, vol, R/S/P, time), dedupe.
+   - CLI: --test (abhi bhejo), --notify (ek baar bhejo, cron ke liye). Footer me "ntfy OK / phone OK".
